@@ -113,3 +113,4 @@ backup_smile/
 # =====================================================
 .DS_Store
 Thumbs.db
+segment-anything/
