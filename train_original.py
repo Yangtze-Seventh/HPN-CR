@@ -4,7 +4,7 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "7"
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from model.hpn_ASPP_ReARConv import hpn_cr
+from model.osfnet_ASPP_ReARConv import osfnet
 from loss import sl1_ssim_sam_loss
 from dataloader import AlignedDataset, get_train_val_test_filelists
 from utils.common import AverageMeter
@@ -109,11 +109,11 @@ if __name__ == '__main__':
     args = arg_parse()
 
 
-    network = hpn_cr()
+    network = osfnet()
     if args.weight_path is not None:
         network.load_state_dict(torch.load(args.weight_path), strict=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    network = hpn_cr().to(device)  # 单卡
+    network = osfnet().to(device)  # 单卡
     criterion = sl1_ssim_sam_loss().to(device)  # 单卡
     optimizer = torch.optim.AdamW(network.parameters(), lr=args.lr)
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=0.8)

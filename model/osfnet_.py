@@ -496,7 +496,7 @@ class SKFusion(nn.Module):
 
 
 class cloud_opt_sar(nn.Module):
-    def __init__(self, in_chans=6, out_chans=6, window_size=[8,12,16],
+    def __init__(self, in_chans=13, out_chans=13, window_size=[8,12,16],
                  embed_dims=[24, 48, 96, 48, 24],
                  res_dims=[64, 128, 256],
                  mlp_ratios=[2., 4., 4., 2., 2.],
@@ -609,10 +609,10 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
-        in_chans=6,
-        out_chans=6,
+        in_chans=13,
+        out_chans=13,
         window_size=[8, 12, 16],
         embed_dims=[26, 52, 104, 52, 26],
         res_dims=[64, 128, 256],

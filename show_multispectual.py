@@ -3,7 +3,7 @@ import rasterio
 import numpy as np
 import matplotlib.pyplot as plt
 
-img_path = "/remote-home/shr/HPN-CR-main/output_images_all/hpn_ReARConv_FA_noASPP/ROIs1158_spring_106_p807.tif.tif"
+img_path = "./output_images_all/osfnet_ReARConv_FA_noASPP/ROIs1158_spring_106_p807.tif.tif"
 
 with rasterio.open(img_path) as src:
     # 读取所有13个通道，shape为(13, H, W)

@@ -27,7 +27,7 @@ def save_feature_to_img(features, name, method='cv2', channel=None, output_dir=N
                     feature = feature[channel, :, :]
                 feature = feature.detach().cpu().numpy()  
 
-                dist_dir = os.path.join(output_dir, 'hpn')
+                dist_dir = os.path.join(output_dir, 'osfnet')
                 if not os.path.exists(dist_dir):
                     os.mkdir(dist_dir)
 
@@ -65,7 +65,7 @@ def save_feature_to_img(features, name, method='cv2', channel=None, output_dir=N
                 feature = feature[channel, :, :]
             feature = feature.detach().cpu().numpy()  
 
-            dist_dir = os.path.join(output_dir, 'hpn')
+            dist_dir = os.path.join(output_dir, 'osfnet')
             if not os.path.exists(dist_dir):
                 os.mkdir(dist_dir)
 

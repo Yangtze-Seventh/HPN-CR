@@ -4,7 +4,7 @@ import torch
 torch.autograd.set_detect_anomaly(True)#在反向传播过程中，当第一次遇到不正确的梯度（如 NaN 或 Inf）时，提供更详细的 Python 调用栈，帮助定位到具体是哪个操作最先产生了问题
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from model.hpn_ReARConv_FA_noASPP import hpn_cr_rgb # 请确保 hpn_sf_MDAF.py 中的 hpn_cr 模型定义兼容多卡或不需要特殊处理
+from model.osfnet_ReARConv_FA_noASPP import osfnet_rgb # 请确保 osfnet_sf_MDAF.py 中的 osfnet 模型定义兼容多卡或不需要特殊处理
 from newloss import sl1_ssim_sam_loss
 from newloss import LossScheduler
 from dataloader import AlignedDataset, get_train_val_test_filelists
@@ -30,7 +30,7 @@ def arg_parse():
     parser.add_argument('--num_workers', default=6, type=int)#原为6
     parser.add_argument('--lr', default=5e-5, type=float)
     parser.add_argument('--batch_size', default=32, type=int)#改为16  原为32
-    parser.add_argument('--backup_dir', default='./backup/hpn_ReARConv_FA_noASPP_RGB', type=str)
+    parser.add_argument('--backup_dir', default='./backup/osfnet_ReARConv_FA_noASPP_RGB', type=str)
     parser.add_argument('--star_epoch', default=0, type=int)
     parser.add_argument('--total_epoch', default=15, type=int)
     parser.add_argument('--checkpoint_interval', default=1, type=int)
@@ -128,7 +128,7 @@ if __name__ == '__main__':
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    network = hpn_cr_rgb() if args.use_rgb else hpn_cr()
+    network = osfnet_rgb() if args.use_rgb else osfnet()
     
     if args.weight_path is not None:
         print(f"Loading weights from {args.weight_path}")

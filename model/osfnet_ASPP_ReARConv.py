@@ -1,4 +1,4 @@
-#消融实验FA模块替换add
+#替换卷积模块为arconv的网络结构
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -366,19 +366,21 @@ class TransformerBlock(nn.Module):#MSSA
                               shift_size=shift_size, use_attn=use_attn, conv_type=conv_type)
 
         self.compress = ChannelPool()
-        self.spatial_3 = nn.Conv2d(2, 1, kernel_size=3, stride=1, padding=(3 - 1) // 2)
-        self.spatial_5 = nn.Conv2d(2, 1, kernel_size=5, stride=1, padding=(5 - 1) // 2)
-        self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)#定义三个卷积核空间
-        self.sa = nn.Conv2d(3, 1, 1)#使用 1x1 卷积层将多尺度特征融合为单通道的空间注意力图
+        # self.spatial_3 = nn.Conv2d(2, 1, kernel_size=3, stride=1, padding=(3 - 1) // 2)
+        # self.spatial_5 = nn.Conv2d(2, 1, kernel_size=5, stride=1, padding=(5 - 1) // 2)
+        # self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)#定义三个卷积核空间
+        # self.sa = nn.Conv2d(3, 1, 1)#使用 1x1 卷积层将多尺度特征融合为单通道的空间注意力图
 
+        self.aspp_se = ASPP_SE(dim, dim)  # 这里dim为输入输出通道数，可根据实际调整
         self.norm2 = norm_layer(dim) if use_attn and mlp_norm else nn.Identity()
         self.mlp = Mlp(network_depth, dim, hidden_features=int(dim * mlp_ratio))
 
     def forward(self, x):
         identity = x
-        scale = self.compress(identity)
-        spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)#提取多尺度空间特征
-        id = identity * F.sigmoid(self.sa(spatial_attention))#加权的输入特征
+        id = self.aspp_se(identity)
+        # scale = self.compress(identity)
+        # spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)#提取多尺度空间特征
+        # id = identity * F.sigmoid(self.sa(spatial_attention))#加权的输入特征
 
         if self.use_attn: x, rescale, rebias = self.norm1(x)
         x = self.attn(x)
@@ -497,55 +499,55 @@ class SKFusion(nn.Module):
         return out
     
 ##################频域空域注意力残差融合##################
-# class FeatureAlignment(nn.Module):
-#     def __init__(self, in_channels, out_channels):
-#         super(FeatureAlignment, self).__init__()
-#         self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=1)
-#         self.out_channels = out_channels
-#         self.v_rgb = nn.Parameter(torch.ones(out_channels // 4))   # 通道权重
-#         self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
+class FeatureAlignment(nn.Module):
+    def __init__(self, in_channels, out_channels):
+        super(FeatureAlignment, self).__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=1)
+        self.out_channels = out_channels
+        self.v_rgb = nn.Parameter(torch.ones(out_channels // 4))   # 通道权重
+        self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
 
-#     def forward(self, x_rgb, x_freq):
-#         B, C, H, W = x_rgb.shape
-#         n = self.out_channels // 4
-#         HW = H * W
+    def forward(self, x_rgb, x_freq):
+        B, C, H, W = x_rgb.shape
+        n = self.out_channels // 4
+        HW = H * W
 
-#         # 拼接空域和频域特征
-#         x_concat = torch.cat((x_rgb, x_freq), dim=1)  # [B, 2C, H, W]
-#         x_conv = self.conv(x_concat)  # [B, 4n, H, W]
+        # 拼接空域和频域特征
+        x_concat = torch.cat((x_rgb, x_freq), dim=1)  # [B, 2C, H, W]
+        x_conv = self.conv(x_concat)  # [B, 4n, H, W]
 
-#         # 拆分 T1~T4，并 reshape 为 (B, HW, n)
-#         T1 = x_conv[:, 0:n, :, :].reshape(B, n, HW).transpose(1, 2)  # [B, HW, n]
-#         T2 = x_conv[:, n:2*n, :, :].reshape(B, n, HW)  # [B, n, HW]
-#         T3 = x_conv[:, 2*n:3*n, :, :].reshape(B, n, HW).transpose(1, 2)
-#         T4 = x_conv[:, 3*n:, :, :].reshape(B, n, HW)
+        # 拆分 T1~T4，并 reshape 为 (B, HW, n)
+        T1 = x_conv[:, 0:n, :, :].reshape(B, n, HW).transpose(1, 2)  # [B, HW, n]
+        T2 = x_conv[:, n:2*n, :, :].reshape(B, n, HW)  # [B, n, HW]
+        T3 = x_conv[:, 2*n:3*n, :, :].reshape(B, n, HW).transpose(1, 2)
+        T4 = x_conv[:, 3*n:, :, :].reshape(B, n, HW)
 
-#         # 构建注意力矩阵 T1, T2 ∈ [B, HW, HW]
-#         A_rgb = torch.bmm(T1, T2)  # [B, HW, HW]    bmm：批量矩阵乘法
-#         A_freq = torch.bmm(T3, T4)  # [B, HW, HW]
+        # 构建注意力矩阵 T1, T2 ∈ [B, HW, HW]
+        A_rgb = torch.bmm(T1, T2)  # [B, HW, HW]    bmm：批量矩阵乘法
+        A_freq = torch.bmm(T3, T4)  # [B, HW, HW]
 
-#         # 展平输入 x_rgb, x_freq: [B, C, H, W] → [B, HW, C]
-#         x_rgb_flat = x_rgb.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
-#         x_freq_flat = x_freq.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
+        # 展平输入 x_rgb, x_freq: [B, C, H, W] → [B, HW, C]
+        x_rgb_flat = x_rgb.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
+        x_freq_flat = x_freq.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
 
-#         # 注意力变换
-#         x_rgb_trans = torch.bmm(A_rgb, x_rgb_flat)  # [B, HW, C]
-#         x_freq_trans = torch.bmm(A_freq, x_freq_flat)  # [B, HW, C]
+        # 注意力变换
+        x_rgb_trans = torch.bmm(A_rgb, x_rgb_flat)  # [B, HW, C]
+        x_freq_trans = torch.bmm(A_freq, x_freq_flat)  # [B, HW, C]
 
-#         # 恢复形状 [B, C, H, W]
-#         x_rgb_trans = x_rgb_trans.transpose(1, 2).view(B, C, H, W)
-#         x_freq_trans = x_freq_trans.transpose(1, 2).view(B, C, H, W)
+        # 恢复形状 [B, C, H, W]
+        x_rgb_trans = x_rgb_trans.transpose(1, 2).view(B, C, H, W)
+        x_freq_trans = x_freq_trans.transpose(1, 2).view(B, C, H, W)
 
-#         # 通道加权：v_rgb, v_freq ∈ [C] → [1, C, 1, 1]
-#         v_rgb = self.v_rgb.view(1, -1, 1, 1)
-#         v_freq = self.v_freq.view(1, -1, 1, 1)
+        # 通道加权：v_rgb, v_freq ∈ [C] → [1, C, 1, 1]
+        v_rgb = self.v_rgb.view(1, -1, 1, 1)
+        v_freq = self.v_freq.view(1, -1, 1, 1)
 
-#         x_rgb_weighted = x_rgb_trans * v_rgb + x_rgb
-#         x_freq_weighted = x_freq_trans * v_freq + x_freq
+        x_rgb_weighted = x_rgb_trans * v_rgb + x_rgb
+        x_freq_weighted = x_freq_trans * v_freq + x_freq
 
-#         # 拼接输出 [B, 2C, H, W]
-#         x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
-#         return x_fused
+        # 拼接输出 [B, 2C, H, W]
+        x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
+        return x_fused
 
 
 class cloud_opt_sar(nn.Module):
@@ -639,8 +641,7 @@ class cloud_opt_sar(nn.Module):
         self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
         
         #融合模块
-        #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
-        self.fusion_conv = nn.Conv2d(104, 208, kernel_size=1)#调整add或者average输出的通道数以匹配
+        self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
         
     def update_epoch(self, epoch):
         """更新当前epoch"""
@@ -671,12 +672,8 @@ class cloud_opt_sar(nn.Module):
         x = self.layer3(x)
         y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        #x = torch.cat([x, x_freq], dim=1)#直接融合concat
-        #x = self.align(x, x_freq)#频域空域注意力残差融合
-        
-        ###消融实验：avergae
-        x = (x + x_freq) / 2  # 或 (x + x_freq) / 2
-        x = self.fusion_conv(x)  # 1×1 卷积, 输出通道设为 208
+        #x = torch.cat([x, x_freq], dim=1)直接融合concat
+        x = self.align(x, x_freq)#频域空域注意力残差融合
         
         x = torch.cat([x, y], dim=1)###
         x = self.SELayer1(x)#不改变HW，原论文中HFFB
@@ -704,7 +701,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,
@@ -717,3 +714,75 @@ def hpn_cr():
         attn_ratio=[1/4, 1/2, 3/4, 0, 0],
         conv_type=['DWConv', 'DWConv', 'DWConv', 'DWConv', 'DWConv'])
 
+
+###########ASPP############
+class SEBlock(nn.Module):
+    def __init__(self, channel, reduction=16):
+        super(SEBlock, self).__init__()
+        self.avg_pool = nn.AdaptiveAvgPool2d(1)
+        self.fc = nn.Sequential(
+            nn.Linear(channel, channel // reduction, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Linear(channel // reduction, channel, bias=False),
+            nn.Sigmoid()
+        )
+
+    def forward(self, x):
+        b, c, _, _ = x.size()
+        y = self.avg_pool(x).view(b, c)
+        y = self.fc(y).view(b, c, 1, 1)
+        return x * y.expand_as(x)
+
+class ASPP_SE(nn.Module):
+    def __init__(self, dim_in, dim_out, rate=1, bn_mom=0.1, se_reduction=16):
+        super(ASPP_SE, self).__init__()
+        self.branch1 = nn.Sequential(
+            nn.Conv2d(dim_in, dim_out, 1, 1, padding=0, dilation=rate, bias=True),
+            nn.BatchNorm2d(dim_out, momentum=bn_mom),
+            nn.ReLU(inplace=True),
+        )
+        self.branch2 = nn.Sequential(
+            nn.Conv2d(dim_in, dim_out, 3, 1, padding=6 * rate, dilation=6 * rate, bias=True),
+            nn.BatchNorm2d(dim_out, momentum=bn_mom),
+            nn.ReLU(inplace=True),
+        )
+        self.branch3 = nn.Sequential(
+            nn.Conv2d(dim_in, dim_out, 3, 1, padding=12 * rate, dilation=12 * rate, bias=True),
+            nn.BatchNorm2d(dim_out, momentum=bn_mom),
+            nn.ReLU(inplace=True),
+        )
+        self.branch4 = nn.Sequential(
+            nn.Conv2d(dim_in, dim_out, 3, 1, padding=18 * rate, dilation=18 * rate, bias=True),
+            nn.BatchNorm2d(dim_out, momentum=bn_mom),
+            nn.ReLU(inplace=True),
+        )
+        self.branch5_conv = nn.Conv2d(dim_in, dim_out, 1, 1, 0, bias=True)
+        self.branch5_bn = nn.BatchNorm2d(dim_out, momentum=bn_mom)
+        self.branch5_relu = nn.ReLU(inplace=True)
+
+        self.conv_cat = nn.Sequential(
+            nn.Conv2d(dim_out * 5, dim_out, 1, 1, padding=0, bias=True),
+            nn.BatchNorm2d(dim_out, momentum=bn_mom),
+            nn.ReLU(inplace=True),
+        )
+
+        self.se = SEBlock(dim_out, reduction=se_reduction)
+
+    def forward(self, x):
+        [b, c, row, col] = x.size()
+        conv1x1 = self.branch1(x)
+        conv3x3_1 = self.branch2(x)
+        conv3x3_2 = self.branch3(x)
+        conv3x3_3 = self.branch4(x)
+
+        global_feature = torch.mean(x, 2, True)
+        global_feature = torch.mean(global_feature, 3, True)
+        global_feature = self.branch5_conv(global_feature)
+        global_feature = self.branch5_bn(global_feature)
+        global_feature = self.branch5_relu(global_feature)
+        global_feature = F.interpolate(global_feature, (row, col), None, 'bilinear', True)
+
+        feature_cat = torch.cat([conv1x1, conv3x3_1, conv3x3_2, conv3x3_3, global_feature], dim=1)
+        result = self.conv_cat(feature_cat)
+        result = self.se(result)  # 加入 SE 注意力
+        return result

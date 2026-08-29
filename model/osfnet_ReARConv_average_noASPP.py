@@ -1,4 +1,4 @@
-#替换卷积模块为arconv的网络结构
+#消融实验FA模块替换add
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -9,7 +9,7 @@ from timm.models.layers import trunc_normal_
 import matplotlib.pyplot as plt
 import numpy as np
 from utils.get_featuremaps import save_feature_to_img
-from .ARConv import ARConv
+from .ReARConv import ARConv
 from model.transMamba_arch import TransformerBlock as SDTB
 
 class ChannelPool(nn.Module):
@@ -573,7 +573,7 @@ class cloud_opt_sar(nn.Module):
 
         self.patch_embed_9 = PatchEmbed(patch_size=2, in_chans=in_chans, embed_dim=embed_dims[0], kernel_size=3)#将输入的多通道影像分块并进行嵌入
 
-        #self.residual1 = ResidualBlock(2, res_dims[0])
+        self.residual1 = ResidualBlock(2, res_dims[0])
         self.arconv1 = ARConv(2, res_dims[0])
         self.layer1 = BasicLayer(network_depth=sum(depths), dim=embed_dims[0], depth=depths[0],
                                  num_heads=num_heads[0], mlp_ratio=mlp_ratios[0],
@@ -584,7 +584,7 @@ class cloud_opt_sar(nn.Module):
 
         self.skip1 = nn.Conv2d(embed_dims[0], embed_dims[0], 1)
 
-        #self.residual2 = ResidualBlock(res_dims[0], res_dims[1])
+        self.residual2 = ResidualBlock(res_dims[0], res_dims[1])
         self.arconv2 = ARConv(res_dims[0], res_dims[1])
         self.layer2 = BasicLayer(network_depth=sum(depths), dim=embed_dims[1], depth=depths[1],
                                  num_heads=num_heads[1], mlp_ratio=mlp_ratios[1],
@@ -595,13 +595,13 @@ class cloud_opt_sar(nn.Module):
 
         self.skip2 = nn.Conv2d(embed_dims[1], embed_dims[1], 1)
 
-        #self.residual3 = ResidualBlock(res_dims[1], res_dims[2])
+        self.residual3 = ResidualBlock(res_dims[1], res_dims[2])
         self.arconv3 = ARConv(res_dims[1], res_dims[2])
         self.layer3 = BasicLayer(network_depth=sum(depths), dim=embed_dims[2], depth=depths[2],
                                  num_heads=num_heads[2], mlp_ratio=mlp_ratios[2],
                                  norm_layer=norm_layer[2], window_size=window_size[2],
                                  attn_ratio=attn_ratio[2], attn_loc='last', conv_type=conv_type[2])
-        #self.residual4 = ResidualBlock(res_dims[2]+embed_dims[2] * 2, embed_dims[2], False)
+        self.residual4 = ResidualBlock(res_dims[2]+embed_dims[2] * 2, embed_dims[2], False)
         self.arconv4 = ARConv(res_dims[2]+embed_dims[2]+embed_dims[2], embed_dims[2], pool=False)#输入通道增加频域embed_dims[2]=104
 
         self.patch_split1 = PatchUnEmbed(patch_size=2, out_chans=embed_dims[3], embed_dim=embed_dims[2])#特征图上采样
@@ -640,6 +640,7 @@ class cloud_opt_sar(nn.Module):
         
         #融合模块
         #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
+        self.fusion_conv = nn.Conv2d(104, 208, kernel_size=1)#调整add或者average输出的通道数以匹配
         
     def update_epoch(self, epoch):
         """更新当前epoch"""
@@ -670,8 +671,12 @@ class cloud_opt_sar(nn.Module):
         x = self.layer3(x)
         y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        x = torch.cat([x, x_freq], dim=1)#直接融合concat
+        #x = torch.cat([x, x_freq], dim=1)#直接融合concat
         #x = self.align(x, x_freq)#频域空域注意力残差融合
+        
+        ###消融实验：avergae
+        x = (x + x_freq) / 2  # 或 (x + x_freq) / 2
+        x = self.fusion_conv(x)  # 1×1 卷积, 输出通道设为 208
         
         x = torch.cat([x, y], dim=1)###
         x = self.SELayer1(x)#不改变HW，原论文中HFFB
@@ -699,7 +704,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,

@@ -1,16 +1,15 @@
-#消融实验FA模块替换add
+#原论文的网络结构
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
 import math
 from torch.nn.init import _calculate_fan_in_and_fan_out
 from timm.models.layers import trunc_normal_
 import matplotlib.pyplot as plt
 import numpy as np
 from utils.get_featuremaps import save_feature_to_img
-from .ReARConv import ARConv
-from model.transMamba_arch import TransformerBlock as SDTB
+from .SFSConv import SFS_Conv
+
 
 class ChannelPool(nn.Module):
     def forward(self, x):
@@ -75,8 +74,8 @@ class ResidualBlock(nn.Module):
         out = self.pool(out)
         return out
 
-class SELayer(nn.Module):#HFFB中提取注意力模块
-    def __init__(self, channel, reduction=16):#reduction全连接层的压缩比例
+class SELayer(nn.Module):
+    def __init__(self, channel, reduction=16):
         super(SELayer, self).__init__()
         self.avg_pool = nn.AdaptiveAvgPool1d(1)
         self.fc = nn.Sequential(
@@ -87,10 +86,10 @@ class SELayer(nn.Module):#HFFB中提取注意力模块
         )
         self.reduction = reduction
 
-    def forward(self, x):#x是(B, C, H, W)
+    def forward(self, x):
         x = x.flatten(2).transpose(1, 2).contiguous()  
         x = torch.transpose(x, 1, 2)  
-        b, c, _ = x.size()#x是（B,C,L）  L=H*W
+        b, c, _ = x.size()
         y = self.avg_pool(x).view(b, c)
         y = self.fc(y).view(b, c, 1)
         x = x * y.expand_as(x)
@@ -101,7 +100,7 @@ class SELayer(nn.Module):#HFFB中提取注意力模块
         x = x.transpose(1, 2).view(B, C, H, W)
         return x
 
-class RLN(nn.Module):#改进的归一化方法，加入动态调整机制
+class RLN(nn.Module):
     r"""Revised LayerNorm"""
 
     def __init__(self, dim, eps=1e-5, detach_grad=False):
@@ -125,14 +124,14 @@ class RLN(nn.Module):#改进的归一化方法，加入动态调整机制
         mean = torch.mean(input, dim=(1, 2, 3), keepdim=True)
         std = torch.sqrt((input - mean).pow(2).mean(dim=(1, 2, 3), keepdim=True) + self.eps)
 
-        normalized_input = (input - mean) / std#归一化
+        normalized_input = (input - mean) / std
 
         if self.detach_grad:
             rescale, rebias = self.meta1(std.detach()), self.meta2(mean.detach())
         else:
             rescale, rebias = self.meta1(std), self.meta2(mean)
 
-        out = normalized_input * self.weight + self.bias#应用缩放和偏移
+        out = normalized_input * self.weight + self.bias
         return out, rescale, rebias
 
 
@@ -165,21 +164,21 @@ class Mlp(nn.Module):
         return self.mlp(x)
 
 
-def window_partition(x, window_size):#SAGM中的窗口划分
+def window_partition(x, window_size):
     B, H, W, C = x.shape
-    x = x.view(B, H // window_size, window_size, W // window_size, window_size, C)#重新排列一个新的形状，长宽各有多少个窗
-    windows = x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, window_size ** 2, C)#x （窗数（-1），每个窗口像素数量，通道数）
+    x = x.view(B, H // window_size, window_size, W // window_size, window_size, C)
+    windows = x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, window_size ** 2, C)
     return windows
 
 
-def window_reverse(windows, window_size, H, W):#SAGM中 变回原来的
+def window_reverse(windows, window_size, H, W):
     B = int(windows.shape[0] / (H * W / window_size / window_size))
     x = windows.view(B, H // window_size, W // window_size, window_size, window_size, -1)
     x = x.permute(0, 1, 3, 2, 4, 5).contiguous().view(B, H, W, -1)
-    return x 
+    return x
 
 
-def get_relative_positions(window_size):#引入相对位置信息，用于Transformer
+def get_relative_positions(window_size):
     coords_h = torch.arange(window_size)
     coords_w = torch.arange(window_size)
 
@@ -193,14 +192,14 @@ def get_relative_positions(window_size):#引入相对位置信息，用于Transf
     return relative_positions_log
 
 
-class WindowAttention(nn.Module): #基于窗口的多头注意力机制，每个头分别计算
+class WindowAttention(nn.Module):
     def __init__(self, dim, window_size, num_heads):
         super().__init__()
         self.dim = dim
         self.window_size = window_size  
         self.num_heads = num_heads
         head_dim = dim // num_heads
-        self.scale = head_dim ** -0.5#缩放因子，调整注意力分数大小
+        self.scale = head_dim ** -0.5
 
         relative_positions = get_relative_positions(self.window_size)
         self.register_buffer("relative_positions", relative_positions)
@@ -215,14 +214,14 @@ class WindowAttention(nn.Module): #基于窗口的多头注意力机制，每个
         self.gate_2 = nn.Conv2d(2, 2, 3, 1, 1)
         self.gate_4 = nn.Conv2d(4, 4, 3, 1, 1)
 
-    def forward(self, qkv):#qkv:输入张量（B_，N，3*dim），B_是窗口数量，N是窗口像素数量
+    def forward(self, qkv):
         B_, N, _ = qkv.shape
 
         qkv = qkv.reshape(B_, N, 3, self.num_heads, self.dim // self.num_heads).permute(2, 0, 3, 1, 4)
 
         q, k, v = qkv[0], qkv[1], qkv[2]  
 
-        q = q * self.scale#缩放查询Q
+        q = q * self.scale
         attn = (q @ k.transpose(-2, -1))
 
         relative_position_bias = self.meta(self.relative_positions)
@@ -234,7 +233,7 @@ class WindowAttention(nn.Module): #基于窗口的多头注意力机制，每个
         x = (attn @ v).transpose(1, 2).reshape(B_, N, self.dim)
         return x
 
-class Attention(nn.Module):#SAGM
+class Attention(nn.Module):
     def __init__(self, network_depth, dim, num_heads, window_size, shift_size, use_attn=False, conv_type=None, order=1):
         super().__init__()
         self.dim = dim
@@ -249,13 +248,13 @@ class Attention(nn.Module):#SAGM
         self.conv_type = conv_type
 
         self.order = order
-        self.dims = [dim // 2 ** i for i in range(order)]#在特征融合部分，不会进行多尺度特征的拆分和逐点卷积融合
+        self.dims = [dim // 2 ** i for i in range(order)]
         self.dims.reverse()
         self.proj_in = nn.Conv2d(dim, 2 * dim, 1)
         self.dwconv = nn.Conv2d(sum(self.dims), sum(self.dims), kernel_size=7, padding=(7 - 1) // 2, bias=True,
                                 groups=sum(self.dims))
         self.pws = nn.ModuleList(
-            [nn.Conv2d(self.dims[i], self.dims[i + 1], 1) for i in range(order - 1)]#多尺度特征融合的逐点卷积层
+            [nn.Conv2d(self.dims[i], self.dims[i + 1], 1) for i in range(order - 1)]
         )
         self.proj_out = nn.Conv2d(dim, dim, 1)
 
@@ -279,7 +278,7 @@ class Attention(nn.Module):#SAGM
 
         self.apply(self._init_weights)
 
-    def _init_weights(self, m):#初始化卷积层权重
+    def _init_weights(self, m):
         if isinstance(m, nn.Conv2d):
             w_shape = m.weight.shape
 
@@ -296,7 +295,7 @@ class Attention(nn.Module):#SAGM
             if m.bias is not None:
                 nn.init.constant_(m.bias, 0)
 
-    def check_size(self, x, shift=False):#调整特征图尺寸，保证高度宽度能被窗口大小整除
+    def check_size(self, x, shift=False):
         _, _, h, w = x.size()
         mod_pad_h = (self.window_size - h % self.window_size) % self.window_size
         mod_pad_w = (self.window_size - w % self.window_size) % self.window_size
@@ -353,7 +352,7 @@ class Attention(nn.Module):#SAGM
 
         return out
 
-class TransformerBlock(nn.Module):#MSSA
+class TransformerBlock(nn.Module):
     def __init__(self, network_depth, dim, num_heads, mlp_ratio=4.,
                  norm_layer=nn.LayerNorm, mlp_norm=True,
                  window_size=8, shift_size=0, use_attn=True, conv_type=None):
@@ -368,8 +367,8 @@ class TransformerBlock(nn.Module):#MSSA
         self.compress = ChannelPool()
         self.spatial_3 = nn.Conv2d(2, 1, kernel_size=3, stride=1, padding=(3 - 1) // 2)
         self.spatial_5 = nn.Conv2d(2, 1, kernel_size=5, stride=1, padding=(5 - 1) // 2)
-        self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)#定义三个卷积核空间
-        self.sa = nn.Conv2d(3, 1, 1)#使用 1x1 卷积层将多尺度特征融合为单通道的空间注意力图
+        self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)
+        self.sa = nn.Conv2d(3, 1, 1)
 
         self.norm2 = norm_layer(dim) if use_attn and mlp_norm else nn.Identity()
         self.mlp = Mlp(network_depth, dim, hidden_features=int(dim * mlp_ratio))
@@ -377,8 +376,8 @@ class TransformerBlock(nn.Module):#MSSA
     def forward(self, x):
         identity = x
         scale = self.compress(identity)
-        spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)#提取多尺度空间特征
-        id = identity * F.sigmoid(self.sa(spatial_attention))#加权的输入特征
+        spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)
+        id = identity * F.sigmoid(self.sa(spatial_attention))
 
         if self.use_attn: x, rescale, rebias = self.norm1(x)
         x = self.attn(x)
@@ -394,7 +393,7 @@ class TransformerBlock(nn.Module):#MSSA
 
 
 
-class BasicLayer(nn.Module):#堆叠多个TransformerBlock
+class BasicLayer(nn.Module):
     def __init__(self, network_depth, dim, depth, num_heads, mlp_ratio=4.,
                  norm_layer=nn.LayerNorm, window_size=8,
                  attn_ratio=0., attn_loc='last', conv_type=None):
@@ -430,7 +429,7 @@ class BasicLayer(nn.Module):#堆叠多个TransformerBlock
         return x
 
 
-class PatchEmbed(nn.Module):#将输入图像划分为多个不重叠的块（patch）
+class PatchEmbed(nn.Module):
     def __init__(self, patch_size=4, in_chans=3, embed_dim=96, kernel_size=None):
         super().__init__()
         self.in_chans = in_chans
@@ -447,7 +446,7 @@ class PatchEmbed(nn.Module):#将输入图像划分为多个不重叠的块（pat
         return x
 
 
-class PatchUnEmbed(nn.Module):#恢复原始图像
+class PatchUnEmbed(nn.Module):
     def __init__(self, patch_size=4, out_chans=3, embed_dim=96, kernel_size=None):
         super().__init__()
         self.out_chans = out_chans
@@ -471,8 +470,8 @@ class SKFusion(nn.Module):
     def __init__(self, dim, height=2, reduction=8):
         super(SKFusion, self).__init__()
 
-        self.height = height#输入特征图数量
-        d = max(int(dim / reduction), 4)#降维后的通道数
+        self.height = height
+        d = max(int(dim / reduction), 4)
 
         self.avg_pool = nn.AdaptiveAvgPool2d(1)
         self.mlp = nn.Sequential(
@@ -495,57 +494,6 @@ class SKFusion(nn.Module):
 
         out = torch.sum(in_feats * attn, dim=1)
         return out
-    
-##################频域空域注意力残差融合##################
-# class FeatureAlignment(nn.Module):
-#     def __init__(self, in_channels, out_channels):
-#         super(FeatureAlignment, self).__init__()
-#         self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=1)
-#         self.out_channels = out_channels
-#         self.v_rgb = nn.Parameter(torch.ones(out_channels // 4))   # 通道权重
-#         self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
-
-#     def forward(self, x_rgb, x_freq):
-#         B, C, H, W = x_rgb.shape
-#         n = self.out_channels // 4
-#         HW = H * W
-
-#         # 拼接空域和频域特征
-#         x_concat = torch.cat((x_rgb, x_freq), dim=1)  # [B, 2C, H, W]
-#         x_conv = self.conv(x_concat)  # [B, 4n, H, W]
-
-#         # 拆分 T1~T4，并 reshape 为 (B, HW, n)
-#         T1 = x_conv[:, 0:n, :, :].reshape(B, n, HW).transpose(1, 2)  # [B, HW, n]
-#         T2 = x_conv[:, n:2*n, :, :].reshape(B, n, HW)  # [B, n, HW]
-#         T3 = x_conv[:, 2*n:3*n, :, :].reshape(B, n, HW).transpose(1, 2)
-#         T4 = x_conv[:, 3*n:, :, :].reshape(B, n, HW)
-
-#         # 构建注意力矩阵 T1, T2 ∈ [B, HW, HW]
-#         A_rgb = torch.bmm(T1, T2)  # [B, HW, HW]    bmm：批量矩阵乘法
-#         A_freq = torch.bmm(T3, T4)  # [B, HW, HW]
-
-#         # 展平输入 x_rgb, x_freq: [B, C, H, W] → [B, HW, C]
-#         x_rgb_flat = x_rgb.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
-#         x_freq_flat = x_freq.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
-
-#         # 注意力变换
-#         x_rgb_trans = torch.bmm(A_rgb, x_rgb_flat)  # [B, HW, C]
-#         x_freq_trans = torch.bmm(A_freq, x_freq_flat)  # [B, HW, C]
-
-#         # 恢复形状 [B, C, H, W]
-#         x_rgb_trans = x_rgb_trans.transpose(1, 2).view(B, C, H, W)
-#         x_freq_trans = x_freq_trans.transpose(1, 2).view(B, C, H, W)
-
-#         # 通道加权：v_rgb, v_freq ∈ [C] → [1, C, 1, 1]
-#         v_rgb = self.v_rgb.view(1, -1, 1, 1)
-#         v_freq = self.v_freq.view(1, -1, 1, 1)
-
-#         x_rgb_weighted = x_rgb_trans * v_rgb + x_rgb
-#         x_freq_weighted = x_freq_trans * v_freq + x_freq
-
-#         # 拼接输出 [B, 2C, H, W]
-#         x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
-#         return x_fused
 
 
 class cloud_opt_sar(nn.Module):
@@ -559,22 +507,17 @@ class cloud_opt_sar(nn.Module):
                  conv_type=['Conv', 'Conv', 'Conv', 'Conv', 'Conv'],
                  norm_layer=[RLN, RLN, RLN, RLN, RLN]):
         super(cloud_opt_sar, self).__init__()
-         
-        self.current_epoch = 0
-        
+
         self.patch_size = 4
         self.window_size = window_size
         self.mlp_ratios = mlp_ratios
 
-        #self.SELayer1 = SELayer(channel=360, reduction=36)
-        self.SELayer1 = SELayer(channel=464, reduction=16)
+        self.SELayer1 = SELayer(channel=360, reduction=36)
         self.SELayer2 = SELayer(channel=32, reduction=8)
-        #self.SELayer2 = SELayer(channel=32, reduction=8)
 
-        self.patch_embed_9 = PatchEmbed(patch_size=2, in_chans=in_chans, embed_dim=embed_dims[0], kernel_size=3)#将输入的多通道影像分块并进行嵌入
+        self.patch_embed_9 = PatchEmbed(patch_size=2, in_chans=in_chans, embed_dim=embed_dims[0], kernel_size=3)
 
-        self.residual1 = ResidualBlock(2, res_dims[0])
-        self.arconv1 = ARConv(2, res_dims[0])
+        #self.residual1 = ResidualBlock(2, res_dims[0])
         self.layer1 = BasicLayer(network_depth=sum(depths), dim=embed_dims[0], depth=depths[0],
                                  num_heads=num_heads[0], mlp_ratio=mlp_ratios[0],
                                  norm_layer=norm_layer[0], window_size=window_size[0],
@@ -584,8 +527,7 @@ class cloud_opt_sar(nn.Module):
 
         self.skip1 = nn.Conv2d(embed_dims[0], embed_dims[0], 1)
 
-        self.residual2 = ResidualBlock(res_dims[0], res_dims[1])
-        self.arconv2 = ARConv(res_dims[0], res_dims[1])
+        #self.residual2 = ResidualBlock(res_dims[0], res_dims[1])
         self.layer2 = BasicLayer(network_depth=sum(depths), dim=embed_dims[1], depth=depths[1],
                                  num_heads=num_heads[1], mlp_ratio=mlp_ratios[1],
                                  norm_layer=norm_layer[1], window_size=window_size[1],
@@ -595,19 +537,17 @@ class cloud_opt_sar(nn.Module):
 
         self.skip2 = nn.Conv2d(embed_dims[1], embed_dims[1], 1)
 
-        self.residual3 = ResidualBlock(res_dims[1], res_dims[2])
-        self.arconv3 = ARConv(res_dims[1], res_dims[2])
+        #self.residual3 = ResidualBlock(res_dims[1], res_dims[2])
         self.layer3 = BasicLayer(network_depth=sum(depths), dim=embed_dims[2], depth=depths[2],
                                  num_heads=num_heads[2], mlp_ratio=mlp_ratios[2],
                                  norm_layer=norm_layer[2], window_size=window_size[2],
                                  attn_ratio=attn_ratio[2], attn_loc='last', conv_type=conv_type[2])
-        self.residual4 = ResidualBlock(res_dims[2]+embed_dims[2] * 2, embed_dims[2], False)
-        self.arconv4 = ARConv(res_dims[2]+embed_dims[2]+embed_dims[2], embed_dims[2], pool=False)#输入通道增加频域embed_dims[2]=104
+        self.residual4 = ResidualBlock(res_dims[2]+embed_dims[2], embed_dims[2], False)
 
-        self.patch_split1 = PatchUnEmbed(patch_size=2, out_chans=embed_dims[3], embed_dim=embed_dims[2])#特征图上采样
+        self.patch_split1 = PatchUnEmbed(patch_size=2, out_chans=embed_dims[3], embed_dim=embed_dims[2])
 
         assert embed_dims[1] == embed_dims[3]
-        self.fusion1 = SKFusion(embed_dims[3])#特征融合
+        self.fusion1 = SKFusion(embed_dims[3])
 
         self.layer4 = BasicLayer(network_depth=sum(depths), dim=embed_dims[3], depth=depths[3],
                                  num_heads=num_heads[3], mlp_ratio=mlp_ratios[3],
@@ -626,62 +566,45 @@ class cloud_opt_sar(nn.Module):
 
         self.patch_unembed_up = PatchUnEmbed(patch_size=2, out_chans=32, embed_dim=embed_dims[4], kernel_size=3)
         self.final = nn.Conv2d(in_channels=32, out_channels=out_chans, kernel_size=3, padding=1, stride=1)
+        
+        self.down1 = CBR(in_channels=2, out_channels=res_dims[0])
+        self.sfs1 = SFS_Conv(in_channels=res_dims[0], out_channels=res_dims[0])
+        self.down2 = CBR(in_channels=res_dims[0], out_channels=res_dims[1])
+        self.sfs2 = SFS_Conv(in_channels=res_dims[1], out_channels=res_dims[1])
+        self.down3 = CBR(in_channels=res_dims[1], out_channels=res_dims[2])
+        self.sfs3 = SFS_Conv(in_channels=res_dims[2], out_channels=res_dims[2])
 
         nn.init.normal_(self.skip1.weight, 0, 0.2)
         nn.init.normal_(self.skip2.weight, 0, 0.2)
         nn.init.normal_(self.final.weight, 0, 0.2)
 
-        # 频域分支
-        self.freq_sdtb1 = SDTB(dim=embed_dims[0], num_heads=num_heads[0], ffn_expansion_factor=mlp_ratios[0], bias=True, LayerNorm_type='WithBias')
-        self.freq_down1 = PatchEmbed(patch_size=2, in_chans=embed_dims[0], embed_dim=embed_dims[1])
-        self.freq_sdtb2 = SDTB(dim=embed_dims[1], num_heads=num_heads[1], ffn_expansion_factor=mlp_ratios[1], bias=True, LayerNorm_type='WithBias')
-        self.freq_down2 = PatchEmbed(patch_size=2, in_chans=embed_dims[1], embed_dim=embed_dims[2])
-        self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
-        
-        #融合模块
-        #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
-        self.fusion_conv = nn.Conv2d(104, 208, kernel_size=1)#调整add或者average输出的通道数以匹配
-        
     def update_epoch(self, epoch):
-        """更新当前epoch"""
         self.current_epoch = epoch
-        
+    
     def forward_features(self, x, y):
         x = self.patch_embed_9(x)
-        
-        x_freq = x#频域分支
-        x_freq = self.freq_sdtb1(x_freq)
-        x_freq = self.freq_down1(x_freq)
-        x_freq = self.freq_sdtb2(x_freq)
-        x_freq = self.freq_down2(x_freq)
-        x_freq = self.freq_sdtb3(x_freq)
-        
-        x = self.layer1(x)#c to 2c   h,w to h/2,w/2
-        skip1 = x#保留第一层的特征
-        y = self.arconv1(y, self.current_epoch, [3,7]) 
+        x = self.layer1(x)
+        skip1 = x
         #y = self.residual1(y)
-        
-        x = self.patch_merge1(x)#2c to 4c   h/2,w/2 to h/4,w/4
-        x = self.layer2(x)#不变
+       
+        y = self.down1(y)
+        y = self.sfs1(y)
+        y = self.down2(y)
+        y = self.sfs2(y)
+        y = self.down3(y)
+        y = self.sfs3(y)
+
+        x = self.patch_merge1(x)
+        x = self.layer2(x)
         skip2 = x
-        y = self.arconv2(y, self.current_epoch, [3,7])
         #y = self.residual2(y)
 
         x = self.patch_merge2(x)
         x = self.layer3(x)
-        y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        #x = torch.cat([x, x_freq], dim=1)#直接融合concat
-        #x = self.align(x, x_freq)#频域空域注意力残差融合
-        
-        ###消融实验：add
-        x = x + x_freq  # 或 (x + x_freq) / 2
-        x = self.fusion_conv(x)  # 1×1 卷积, 输出通道设为 208
-        
-        x = torch.cat([x, y], dim=1)###
-        x = self.SELayer1(x)#不改变HW，原论文中HFFB
-        x = self.arconv4(x, self.current_epoch, [3,7])
-        #x = self.residual4(x)
+        x = torch.cat([x, y], dim=1)
+        x = self.SELayer1(x)
+        x = self.residual4(x)
 
         x = self.patch_split1(x)
         x = self.fusion1([x, self.skip2(skip2)]) + x
@@ -704,7 +627,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,
@@ -717,3 +640,31 @@ def hpn_cr():
         attn_ratio=[1/4, 1/2, 3/4, 0, 0],
         conv_type=['DWConv', 'DWConv', 'DWConv', 'DWConv', 'DWConv'])
 
+
+##########SFSConv###########
+class CBR(nn.Module):
+    def __init__(self, in_channels, out_channels):
+        super(CBR, self).__init__()
+        self.conv = nn.Sequential(
+            nn.Conv2d(in_channels, out_channels, kernel_size=3, stride=2, padding=1, bias=False),
+            nn.BatchNorm2d(out_channels),
+            nn.ReLU(inplace=True)
+        )
+    
+    def forward(self, x):
+        return self.conv(x)
+    
+# class FullBlock(nn.Module):
+#     def __init__(self):
+#         super(FullBlock, self).__init__()
+#         self.down1 = CBR(in_channels=2, out_channels=res_dims[0])
+#         self.sfs1 = SFS_Conv(in_channels=res_dims[0], out_channels=res_dims[0])
+#         self.down2 = CBR(in_channels=res_dims[0], out_channels=res_dims[1])
+#         self.sfs2 = SFS_Conv(in_channels=res_dims[1], out_channels=res_dims[1])
+#         self.down3 = CBR(in_channels=res_dims[1], out_channels=res_dims[2])
+#         self.sfs3 = SFS_Conv(in_channels=res_dims[2], out_channels=res_dims[2])
+    
+#     def forward(self, x):
+#         x = self.down(x)
+#         x = self.sfs(x)
+#         return x

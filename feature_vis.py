@@ -16,14 +16,14 @@ warnings.filterwarnings('ignore', category=RuntimeWarning, module='rasterio')
 os.environ['CPL_LOG'] = '/dev/null'
 
 # 动态导入模型和数据加载器，这需要您的项目结构支持
-# 假设脚本在 HPN-CR-main 目录下运行
-from model.hpn_ReARConv_FA_noASPP import hpn_cr
+# 假设脚本在 OSFNet 目录下运行
+from model.osfnet_ReARConv_FA_noASPP import osfnet
 from dataloader import AlignedDataset, get_train_val_test_filelists
 
 def arg_parse():
     """解析命令行参数"""
     parser = argparse.ArgumentParser(description='Feature Map Visualization Script')
-    parser.add_argument('--weight_path', default='backup/hpn_ReARConv_FA_noASPP_newloss/weight_11.pth', type=str, help='预训练权重路径')
+    parser.add_argument('--weight_path', default='backup/osfnet_ReARConv_FA_noASPP_newloss/weight_11.pth', type=str, help='预训练权重路径')
     parser.add_argument('--input_data_folder', type=str, default='./SEN12MS-CR/test/', help='测试数据文件夹路径')
     parser.add_argument('--test_data_list_filepath', type=str, default='./SEN12MS-CR/test/data.csv', help='测试数据列表文件路径')
     parser.add_argument('--output_dir', default='./feature_maps_output', type=str, help='特征图输出目录')
@@ -78,7 +78,7 @@ if __name__ == '__main__':
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # 初始化模型
-    network = hpn_cr()
+    network = osfnet()
 
     # 加载权重
     print(f"Loading weights from {args.weight_path}")

@@ -6,7 +6,11 @@ import torch.optim as optim
 import math
 from torch.nn.init import _calculate_fan_in_and_fan_out
 from timm.models.layers import trunc_normal_
-from .ReARConv import ARConv
+import matplotlib.pyplot as plt
+import numpy as np
+from utils.get_featuremaps import save_feature_to_img
+from .ARConv import ARConv
+from model.transMamba_arch import TransformerBlock as SDTB
 
 class ChannelPool(nn.Module):
     def forward(self, x):
@@ -492,7 +496,7 @@ class SKFusion(nn.Module):
         out = torch.sum(in_feats * attn, dim=1)
         return out
     
-# ##################频域空域注意力残差融合##################
+##################频域空域注意力残差融合##################
 # class FeatureAlignment(nn.Module):
 #     def __init__(self, in_channels, out_channels):
 #         super(FeatureAlignment, self).__init__()
@@ -562,8 +566,8 @@ class cloud_opt_sar(nn.Module):
         self.window_size = window_size
         self.mlp_ratios = mlp_ratios
 
-        self.SELayer1 = SELayer(channel=360, reduction=36)
-        #self.SELayer1 = SELayer(channel=464, reduction=16)
+        #self.SELayer1 = SELayer(channel=360, reduction=36)
+        self.SELayer1 = SELayer(channel=464, reduction=16)
         self.SELayer2 = SELayer(channel=32, reduction=8)
         #self.SELayer2 = SELayer(channel=32, reduction=8)
 
@@ -598,7 +602,7 @@ class cloud_opt_sar(nn.Module):
                                  norm_layer=norm_layer[2], window_size=window_size[2],
                                  attn_ratio=attn_ratio[2], attn_loc='last', conv_type=conv_type[2])
         #self.residual4 = ResidualBlock(res_dims[2]+embed_dims[2] * 2, embed_dims[2], False)
-        self.arconv4 = ARConv(res_dims[2]+embed_dims[2], embed_dims[2], pool=False)#输入通道增加频域embed_dims[2]=104
+        self.arconv4 = ARConv(res_dims[2]+embed_dims[2]+embed_dims[2], embed_dims[2], pool=False)#输入通道增加频域embed_dims[2]=104
 
         self.patch_split1 = PatchUnEmbed(patch_size=2, out_chans=embed_dims[3], embed_dim=embed_dims[2])#特征图上采样
 
@@ -628,11 +632,11 @@ class cloud_opt_sar(nn.Module):
         nn.init.normal_(self.final.weight, 0, 0.2)
 
         # 频域分支
-        # self.freq_sdtb1 = SDTB(dim=embed_dims[0], num_heads=num_heads[0], ffn_expansion_factor=mlp_ratios[0], bias=True, LayerNorm_type='WithBias')
-        # self.freq_down1 = PatchEmbed(patch_size=2, in_chans=embed_dims[0], embed_dim=embed_dims[1])
-        # self.freq_sdtb2 = SDTB(dim=embed_dims[1], num_heads=num_heads[1], ffn_expansion_factor=mlp_ratios[1], bias=True, LayerNorm_type='WithBias')
-        # self.freq_down2 = PatchEmbed(patch_size=2, in_chans=embed_dims[1], embed_dim=embed_dims[2])
-        # self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
+        self.freq_sdtb1 = SDTB(dim=embed_dims[0], num_heads=num_heads[0], ffn_expansion_factor=mlp_ratios[0], bias=True, LayerNorm_type='WithBias')
+        self.freq_down1 = PatchEmbed(patch_size=2, in_chans=embed_dims[0], embed_dim=embed_dims[1])
+        self.freq_sdtb2 = SDTB(dim=embed_dims[1], num_heads=num_heads[1], ffn_expansion_factor=mlp_ratios[1], bias=True, LayerNorm_type='WithBias')
+        self.freq_down2 = PatchEmbed(patch_size=2, in_chans=embed_dims[1], embed_dim=embed_dims[2])
+        self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
         
         #融合模块
         #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
@@ -644,12 +648,12 @@ class cloud_opt_sar(nn.Module):
     def forward_features(self, x, y):
         x = self.patch_embed_9(x)
         
-        # x_freq = x#频域分支
-        # x_freq = self.freq_sdtb1(x_freq)
-        # x_freq = self.freq_down1(x_freq)
-        # x_freq = self.freq_sdtb2(x_freq)
-        # x_freq = self.freq_down2(x_freq)
-        # x_freq = self.freq_sdtb3(x_freq)
+        x_freq = x#频域分支
+        x_freq = self.freq_sdtb1(x_freq)
+        x_freq = self.freq_down1(x_freq)
+        x_freq = self.freq_sdtb2(x_freq)
+        x_freq = self.freq_down2(x_freq)
+        x_freq = self.freq_sdtb3(x_freq)
         
         x = self.layer1(x)#c to 2c   h,w to h/2,w/2
         skip1 = x#保留第一层的特征
@@ -666,7 +670,7 @@ class cloud_opt_sar(nn.Module):
         x = self.layer3(x)
         y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        #x = torch.cat([x, x_freq], dim=1)直接融合concat
+        x = torch.cat([x, x_freq], dim=1)#直接融合concat
         #x = self.align(x, x_freq)#频域空域注意力残差融合
         
         x = torch.cat([x, y], dim=1)###
@@ -695,7 +699,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,

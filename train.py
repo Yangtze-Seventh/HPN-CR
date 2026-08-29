@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from utils.check_point_rw import save_checkpoint
 from torch.utils.data import DataLoader
-from model.hpn_sf_MDAF import hpn_cr
+from model.osfnet_ReARConv_FA_noASPP import osfnet
 from loss import *
 from dataloader import *
 import numpy as np
@@ -105,7 +105,7 @@ if __name__ == '__main__':
     args = arg_parse()
     #os.environ['CUDA_VISIBLE_DEVICES'] = args.cuda_num
 
-    network = hpn_cr()
+    network = osfnet()
     if args.weight_path is not None:
         network.load_state_dict(torch.load(args.weight_path), strict=True)#加载预训练模型权重
     #network = nn.DataParallel(network).cuda()

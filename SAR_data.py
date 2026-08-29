@@ -38,16 +38,16 @@ def analyze_image(image_path):
         plt.show()
 
 #检测SAR图像
-sar_image_path = '/remote-home/shr/HPN-CR-main/CRcontest/data/train/s1_VH/ROIs1158_spring_1_p268.tif'
+sar_image_path = './CRcontest/data/train/s1_VH/ROIs1158_spring_1_p268.tif'
 print("检测SAR图像:")
 analyze_image(sar_image_path)
 
-sar_image_path = '/remote-home/shr/HPN-CR-main/CRcontest/data/train/s1/ROIs1158_spring_1_p268_rgb.png'
+sar_image_path = './CRcontest/data/train/s1/ROIs1158_spring_1_p268_rgb.png'
 print("检测SAR图像:")
 analyze_image(sar_image_path)
 
 
 # 检测光学图像
-optical_image_path = '/remote-home/shr/HPN-CR-main/CRcontest/outputimages_SEN12MS_RGB/HPN-CR_png5/weight_5/ROIs1158_spring_31_p31_rgb.png.png'
+optical_image_path = './CRcontest/outputimages_SEN12MS_RGB/OSFNet_png5/weight_5/ROIs1158_spring_31_p31_rgb.png.png'
 print("\n检测光学图像:")
 analyze_image(optical_image_path)

@@ -4,7 +4,7 @@ import torch
 torch.autograd.set_detect_anomaly(True)#在反向传播过程中，当第一次遇到不正确的梯度（如 NaN 或 Inf）时，提供更详细的 Python 调用栈，帮助定位到具体是哪个操作最先产生了问题
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from model.hpn_ReARConv_FA_noASPP import hpn_cr # 请确保 hpn_sf_MDAF.py 中的 hpn_cr 模型定义兼容多卡或不需要特殊处理
+from model.osfnet_ReARConv_FA_noASPP import osfnet
 from loss_colorloss import sl1_ssim_sam_loss   #0.2 0.7 0.005 0.1
 from dataloader import AlignedDataset, get_train_val_test_filelists
 from utils.common import AverageMeter
@@ -29,7 +29,7 @@ def arg_parse():
     parser.add_argument('--num_workers', default=6, type=int)#原为6
     parser.add_argument('--lr', default=5e-5, type=float)
     parser.add_argument('--batch_size', default=8, type=int)#改为16  原为32
-    parser.add_argument('--backup_dir', default='./backup/hpn_ReARConv_FA_noASPP_best', type=str)
+    parser.add_argument('--backup_dir', default='./backup/osfnet_ReARConv_FA_noASPP_best', type=str)
     parser.add_argument('--star_epoch', default=0, type=int)
     parser.add_argument('--total_epoch', default=15, type=int)
     parser.add_argument('--checkpoint_interval', default=1, type=int)
@@ -124,7 +124,7 @@ if __name__ == '__main__':
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    network = hpn_cr() # 首先在CPU上实例化模型
+    network = osfnet() # 首先在CPU上实例化模型
     
     if args.weight_path is not None:
         print(f"Loading weights from {args.weight_path}")
@@ -195,4 +195,4 @@ if __name__ == '__main__':
     args.input_data_folder = test_data_folder
     test_data = AlignedDataset(args, test_filelist)
     test_loader = DataLoader(dataset=test_data, batch_size=1, shuffle=False, num_workers=args.num_workers)
-    eval(test_loader, network, save_images=True, output_dir='./output_images_all/hpn_ReARConv_FA_noASPP_best', device=device)
+    eval(test_loader, network, save_images=True, output_dir='./output_images_all/osfnet_ReARConv_FA_noASPP_best', device=device)

@@ -506,7 +506,7 @@ class FeatureAlignment(nn.Module):
         self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
         
         # 添加SE融合模块
-        self.se = SELayer(channel=208, reduction=16)  # SE模块处理调整后的通道
+        #self.se = SELayer(channel=208, reduction=16)  # SE模块处理调整后的通道
         # 添加通道调整卷积层
         #self.channel_conv = nn.Conv2d(2 * in_channels, in_channels, kernel_size=1)
 
@@ -552,13 +552,13 @@ class FeatureAlignment(nn.Module):
         x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
         
         # 添加SE注意力机制
-        x_fused = self.se(x_fused)
+        #x_fused = self.se(x_fused)
         
         return x_fused
 
 
 class cloud_opt_sar(nn.Module):
-    def __init__(self, in_chans=6, out_chans=6, window_size=[8,12,16],
+    def __init__(self, in_chans=13, out_chans=13, window_size=[8,12,16],
                  embed_dims=[24, 48, 96, 48, 24],
                  res_dims=[64, 128, 256],
                  mlp_ratios=[2., 4., 4., 2., 2.],
@@ -708,10 +708,10 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
-        in_chans=6,
-        out_chans=6,
+        in_chans=13,
+        out_chans=13,
         window_size=[8, 12, 16],
         embed_dims=[26, 52, 104, 52, 26],
         res_dims=[64, 128, 256],
@@ -721,3 +721,15 @@ def hpn_cr():
         attn_ratio=[1/4, 1/2, 3/4, 0, 0],
         conv_type=['DWConv', 'DWConv', 'DWConv', 'DWConv', 'DWConv'])
 
+def osfnet_rgb():
+    return cloud_opt_sar(
+        in_chans=3,
+        out_chans=3,
+        window_size=[8, 12, 16],
+        embed_dims=[26, 52, 104, 52, 26],
+        res_dims=[64, 128, 256],
+        mlp_ratios=[2., 4., 4., 2., 2.],
+        depths=[8, 8, 8, 4, 4],
+        num_heads=[2, 4, 4, 2, 2],
+        attn_ratio=[1/4, 1/2, 3/4, 0, 0],
+        conv_type=['DWConv', 'DWConv', 'DWConv', 'DWConv', 'DWConv'])

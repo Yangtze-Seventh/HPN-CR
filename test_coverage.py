@@ -2,7 +2,7 @@
 from torch.utils.data import DataLoader
 from utils.common import AverageMeter
 from utils.metric import *
-from model.hpn_ReARConv_MDAF import hpn_cr
+from model.osfnet_ReARConv_MDAF import osfnet
 from dataloader import *
 from tqdm import tqdm
 import warnings
@@ -19,7 +19,7 @@ def arg_parse():
     parser.add_argument('--batch_size', default=1, type=int, help='')
     parser.add_argument('--input_data_folder', type=str, default='./SEN12MS-CR/test/')
     parser.add_argument('--data_list_filepath', type=str, default='./SEN12MS-CR/test/data.csv')
-    parser.add_argument('--weight_path', type=str, default='./backup/hpn_ReARConv_MDAF/weight_14.pth')
+    parser.add_argument('--weight_path', type=str, default='./backup/osfnet_ReARConv_MDAF/weight_14.pth')
     parser.add_argument('--is_use_cloudmask', type=bool, default=False)
     parser.add_argument('--is_test', type=bool, default=False)
     args = parser.parse_args()
@@ -136,7 +136,7 @@ if __name__ == '__main__':
     args = arg_parse()
 
     weight_path = args.weight_path
-    network = hpn_cr().cuda()
+    network = osfnet().cuda()
     state_dict = torch.load(weight_path)
     new_state_dict = {k.replace('module.', ''): v for k, v in state_dict.items()}
     network.load_state_dict(new_state_dict)

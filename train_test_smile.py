@@ -13,7 +13,7 @@ os.environ['CPL_LOG'] = '/dev/null'  # 抑制 GDAL/TIFF 底层警告
 torch.autograd.set_detect_anomaly(True)
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from model.smile_hpn_cr import hpn_cr
+from model.smile_osfnet_ReARConv_FA_noASPP import osfnet
 from loss_colorloss_smile import sl1_ssim_sam_loss
 from dataloader_smile import SMILEDataset, get_train_val_test_filelists
 from utils.common import AverageMeter
@@ -38,7 +38,7 @@ def arg_parse():
     parser.add_argument('--num_workers', default=6, type=int)
     parser.add_argument('--lr', default=5e-5, type=float)
     parser.add_argument('--batch_size', default=4, type=int)
-    parser.add_argument('--backup_dir', default='./backup_smile/hpn_cr', type=str)
+    parser.add_argument('--backup_dir', default='./backup_smile/osfnet', type=str)
     parser.add_argument('--star_epoch', default=0, type=int)
     parser.add_argument('--total_epoch', default=30, type=int)
     parser.add_argument('--checkpoint_interval', default=1, type=int)
@@ -151,7 +151,7 @@ if __name__ == '__main__':
         device = torch.device("cpu")
 
     # 创建网络模型
-    network = hpn_cr()
+    network = osfnet()
     
     # 加载预训练权重（如果有）
     if args.weight_path is not None:
@@ -261,5 +261,5 @@ if __name__ == '__main__':
         shuffle=False, 
         num_workers=args.num_workers
     )
-    final_metrics = eval(test_loader, network, save_images=True, output_dir='./output_hpn_cr_smile', device=device)
+    final_metrics = eval(test_loader, network, save_images=True, output_dir='./output_osfnet_smile', device=device)
     print("Training completed!")

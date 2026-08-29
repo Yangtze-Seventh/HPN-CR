@@ -5,8 +5,8 @@ import matplotlib.pyplot as plt
 import os
 from glob import glob
 
-input_dir = "output_images_all/hpn_ReARConv_add_noASPP"  # 输入tif文件夹
-output_dir = "output_images_all/hpn_ReARConv_add_noASPP_RGB"    # 输出RGB图片文件夹
+input_dir = "output_images_all/osfnet_ReARConv_add_noASPP"  # 输入tif文件夹
+output_dir = "output_images_all/osfnet_ReARConv_add_noASPP_RGB"    # 输出RGB图片文件夹
 os.makedirs(output_dir, exist_ok=True)
 
 tif_files = glob(os.path.join(input_dir, "*.tif"))

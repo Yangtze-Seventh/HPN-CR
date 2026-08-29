@@ -1,4 +1,4 @@
-#消融实验FA模块替换add
+#替换卷积模块为arconv的网络结构
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -11,6 +11,7 @@ import numpy as np
 from utils.get_featuremaps import save_feature_to_img
 from .ReARConv import ARConv
 from model.transMamba_arch import TransformerBlock as SDTB
+from .MDAF import MDAF
 
 class ChannelPool(nn.Module):
     def forward(self, x):
@@ -497,55 +498,55 @@ class SKFusion(nn.Module):
         return out
     
 ##################频域空域注意力残差融合##################
-# class FeatureAlignment(nn.Module):
-#     def __init__(self, in_channels, out_channels):
-#         super(FeatureAlignment, self).__init__()
-#         self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=1)
-#         self.out_channels = out_channels
-#         self.v_rgb = nn.Parameter(torch.ones(out_channels // 4))   # 通道权重
-#         self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
+class FeatureAlignment(nn.Module):
+    def __init__(self, in_channels, out_channels):
+        super(FeatureAlignment, self).__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=1)
+        self.out_channels = out_channels
+        self.v_rgb = nn.Parameter(torch.ones(out_channels // 4))   # 通道权重
+        self.v_freq = nn.Parameter(torch.ones(out_channels // 4))  # 通道权重
 
-#     def forward(self, x_rgb, x_freq):
-#         B, C, H, W = x_rgb.shape
-#         n = self.out_channels // 4
-#         HW = H * W
+    def forward(self, x_rgb, x_freq):
+        B, C, H, W = x_rgb.shape
+        n = self.out_channels // 4
+        HW = H * W
 
-#         # 拼接空域和频域特征
-#         x_concat = torch.cat((x_rgb, x_freq), dim=1)  # [B, 2C, H, W]
-#         x_conv = self.conv(x_concat)  # [B, 4n, H, W]
+        # 拼接空域和频域特征
+        x_concat = torch.cat((x_rgb, x_freq), dim=1)  # [B, 2C, H, W]
+        x_conv = self.conv(x_concat)  # [B, 4n, H, W]
 
-#         # 拆分 T1~T4，并 reshape 为 (B, HW, n)
-#         T1 = x_conv[:, 0:n, :, :].reshape(B, n, HW).transpose(1, 2)  # [B, HW, n]
-#         T2 = x_conv[:, n:2*n, :, :].reshape(B, n, HW)  # [B, n, HW]
-#         T3 = x_conv[:, 2*n:3*n, :, :].reshape(B, n, HW).transpose(1, 2)
-#         T4 = x_conv[:, 3*n:, :, :].reshape(B, n, HW)
+        # 拆分 T1~T4，并 reshape 为 (B, HW, n)
+        T1 = x_conv[:, 0:n, :, :].reshape(B, n, HW).transpose(1, 2)  # [B, HW, n]
+        T2 = x_conv[:, n:2*n, :, :].reshape(B, n, HW)  # [B, n, HW]
+        T3 = x_conv[:, 2*n:3*n, :, :].reshape(B, n, HW).transpose(1, 2)
+        T4 = x_conv[:, 3*n:, :, :].reshape(B, n, HW)
 
-#         # 构建注意力矩阵 T1, T2 ∈ [B, HW, HW]
-#         A_rgb = torch.bmm(T1, T2)  # [B, HW, HW]    bmm：批量矩阵乘法
-#         A_freq = torch.bmm(T3, T4)  # [B, HW, HW]
+        # 构建注意力矩阵 T1, T2 ∈ [B, HW, HW]
+        A_rgb = torch.bmm(T1, T2)  # [B, HW, HW]    bmm：批量矩阵乘法
+        A_freq = torch.bmm(T3, T4)  # [B, HW, HW]
 
-#         # 展平输入 x_rgb, x_freq: [B, C, H, W] → [B, HW, C]
-#         x_rgb_flat = x_rgb.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
-#         x_freq_flat = x_freq.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
+        # 展平输入 x_rgb, x_freq: [B, C, H, W] → [B, HW, C]
+        x_rgb_flat = x_rgb.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
+        x_freq_flat = x_freq.view(B, C, HW).transpose(1, 2)  # [B, HW, C]
 
-#         # 注意力变换
-#         x_rgb_trans = torch.bmm(A_rgb, x_rgb_flat)  # [B, HW, C]
-#         x_freq_trans = torch.bmm(A_freq, x_freq_flat)  # [B, HW, C]
+        # 注意力变换
+        x_rgb_trans = torch.bmm(A_rgb, x_rgb_flat)  # [B, HW, C]
+        x_freq_trans = torch.bmm(A_freq, x_freq_flat)  # [B, HW, C]
 
-#         # 恢复形状 [B, C, H, W]
-#         x_rgb_trans = x_rgb_trans.transpose(1, 2).view(B, C, H, W)
-#         x_freq_trans = x_freq_trans.transpose(1, 2).view(B, C, H, W)
+        # 恢复形状 [B, C, H, W]
+        x_rgb_trans = x_rgb_trans.transpose(1, 2).view(B, C, H, W)
+        x_freq_trans = x_freq_trans.transpose(1, 2).view(B, C, H, W)
 
-#         # 通道加权：v_rgb, v_freq ∈ [C] → [1, C, 1, 1]
-#         v_rgb = self.v_rgb.view(1, -1, 1, 1)
-#         v_freq = self.v_freq.view(1, -1, 1, 1)
+        # 通道加权：v_rgb, v_freq ∈ [C] → [1, C, 1, 1]
+        v_rgb = self.v_rgb.view(1, -1, 1, 1)
+        v_freq = self.v_freq.view(1, -1, 1, 1)
 
-#         x_rgb_weighted = x_rgb_trans * v_rgb + x_rgb
-#         x_freq_weighted = x_freq_trans * v_freq + x_freq
+        x_rgb_weighted = x_rgb_trans * v_rgb + x_rgb
+        x_freq_weighted = x_freq_trans * v_freq + x_freq
 
-#         # 拼接输出 [B, 2C, H, W]
-#         x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
-#         return x_fused
+        # 拼接输出 [B, 2C, H, W]
+        x_fused = torch.cat([x_rgb_weighted, x_freq_weighted], dim=1)
+        return x_fused
 
 
 class cloud_opt_sar(nn.Module):
@@ -640,7 +641,7 @@ class cloud_opt_sar(nn.Module):
         
         #融合模块
         #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
-        self.fusion_conv = nn.Conv2d(208, 208, kernel_size=1)#调整add或者average输出的通道数以匹配
+        self.mdafconcat = MDAF(dim=embed_dims[2], num_heads=8, LayerNorm_type='BiasFree')
         
     def update_epoch(self, epoch):
         """更新当前epoch"""
@@ -671,12 +672,9 @@ class cloud_opt_sar(nn.Module):
         x = self.layer3(x)
         y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        x = torch.cat([x, x_freq], dim=1)#直接融合concat
+        #x = torch.cat([x, x_freq], dim=1)直接融合concat
         #x = self.align(x, x_freq)#频域空域注意力残差融合
-        
-        ###消融实验：add
-        ###x = x + x_freq  # 或 (x + x_freq) / 2
-        x = self.fusion_conv(x)  # 1×1 卷积, 输出通道设为 208
+        x = self.mdafconcat(x, x_freq)#频域空域注意力残差融合
         
         x = torch.cat([x, y], dim=1)###
         x = self.SELayer1(x)#不改变HW，原论文中HFFB
@@ -704,7 +702,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,

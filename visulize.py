@@ -3,7 +3,7 @@ import torch
 import argparse
 from torch.utils.data import DataLoader
 from utils import chw_to_hwc, write_rslt
-from model.hpn import *
+from model.osfnet import *
 from dataloader import *
 import warnings
 
@@ -14,8 +14,8 @@ def arg_parse():
     parser.add_argument('--num_workers', default=6, type=int, help='number of workers')
     parser.add_argument('--load_size', type=int, default=256)
     parser.add_argument('--batch_size', default=1, type=int, help='')
-    parser.add_argument('--input_data_folder', type=str, default='/home/gpz/data_visulize/')
-    parser.add_argument('--data_list_filepath', type=str, default='/home/gpz/data_visulize/data.csv')
+    parser.add_argument('--input_data_folder', type=str, default='./data_visualize/')
+    parser.add_argument('--data_list_filepath', type=str, default='./data_visualize/data.csv')
     parser.add_argument('--is_use_cloudmask', type=bool, default=False)
     parser.add_argument('--is_test', type=bool, default=False)
     args = parser.parse_args()

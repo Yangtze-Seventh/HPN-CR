@@ -13,7 +13,7 @@ os.environ['CPL_LOG'] = '/dev/null'  # 抑制 GDAL/TIFF 底层警告
 from torch.utils.data import DataLoader
 from utils.common import AverageMeter
 from utils.metric import *
-from model.smile_hpn_ReARConv_FA_noASPP import hpn_cr
+from model.smile_osfnet_ReARConv_FA_noASPP import osfnet
 from dataloader_smile import SMILEDataset, get_train_val_test_filelists
 from tqdm import tqdm
 import warnings
@@ -138,7 +138,7 @@ if __name__ == '__main__':
     weight_file_name = os.path.basename(weight_path)
     output_dir_for_weight = os.path.join(args.output_root_dir, os.path.splitext(weight_file_name)[0])
 
-    network = hpn_cr().to(device)
+    network = osfnet().to(device)
     # Handle potential DataParallel prefix
     state_dict = torch.load(weight_path, map_location=device)
     if list(state_dict.keys())[0].startswith('module.'):

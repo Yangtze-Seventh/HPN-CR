@@ -5,7 +5,7 @@ import torch.nn as nn
 import numpy as np
 import rasterio
 import cv2
-from model.hpn_ReARConv_FA_noASPP import hpn_cr_rgb
+from model.osfnet_ReARConv_FA_noASPP import osfnet_rgb
 
 def read_tif(path):
     with rasterio.open(path, "r") as src:
@@ -107,12 +107,12 @@ def test_folders_rgb(network, opt_folder, sar_folder, output_dir, device):
             cv2.imwrite(save_path, out_bgr)
 
 def main():
-    weight_path = "/remote-home/shr/HPN-CR-main/backup/hpn_ReARConv_FA_noASPP_RGB/weight_3.pth"
-    opt_folder = "/remote-home/shr/HPN-CR-main/SEN12MS-CR/test/s2_cloudy"
-    sar_folder = "/remote-home/shr/HPN-CR-main/SEN12MS-CR/test/s1"
-    output_dir = "/remote-home/shr/HPN-CR-main/web_rgb"
+    weight_path = "./backup/osfnet_ReARConv_FA_noASPP_RGB/weight_3.pth"
+    opt_folder = "./SEN12MS-CR/test/s2_cloudy"
+    sar_folder = "./SEN12MS-CR/test/s1"
+    output_dir = "./web_rgb"
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net = hpn_cr_rgb()
+    net = osfnet_rgb()
     sd = torch.load(weight_path, map_location='cpu')
     from collections import OrderedDict
     if any(k.startswith('module.') for k in sd.keys()):

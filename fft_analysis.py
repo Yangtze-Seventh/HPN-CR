@@ -19,12 +19,12 @@ matplotlib.rcParams['legend.fontsize'] = 18
 
 # 固定路径模式（不变）
 CLOUDY_PATTERN = \
-    "/remote-home/shr/HPN-CR-main/groundtruth/cloudy/ROIs1158_spring_140_p{num}_rgb.png"
+    "./groundtruth/cloudy/ROIs1158_spring_140_p{num}_rgb.png"
 CLOUDFREE_PATTERN = \
-    "/remote-home/shr/HPN-CR-main/groundtruth/cloudfree/ROIs1158_spring_140_p{num}_rgb.png"
+    "./groundtruth/cloudfree/ROIs1158_spring_140_p{num}_rgb.png"
 
 # 总输出目录（可按需修改）
-OUTPUT_ROOT = "/remote-home/shr/HPN-CR-main/output_fft_analysis"
+OUTPUT_ROOT = "./output_fft_analysis"
 
 
 def load_image_grayscale(path: str) -> np.ndarray:

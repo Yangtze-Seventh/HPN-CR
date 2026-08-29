@@ -1,4 +1,4 @@
-#替换卷积模块为arconv的网络结构
+#arconv+MDAF 无ASPP
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -367,21 +367,19 @@ class TransformerBlock(nn.Module):#MSSA
                               shift_size=shift_size, use_attn=use_attn, conv_type=conv_type)
 
         self.compress = ChannelPool()
-        # self.spatial_3 = nn.Conv2d(2, 1, kernel_size=3, stride=1, padding=(3 - 1) // 2)
-        # self.spatial_5 = nn.Conv2d(2, 1, kernel_size=5, stride=1, padding=(5 - 1) // 2)
-        # self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)#定义三个卷积核空间
-        # self.sa = nn.Conv2d(3, 1, 1)#使用 1x1 卷积层将多尺度特征融合为单通道的空间注意力图
+        self.spatial_3 = nn.Conv2d(2, 1, kernel_size=3, stride=1, padding=(3 - 1) // 2)
+        self.spatial_5 = nn.Conv2d(2, 1, kernel_size=5, stride=1, padding=(5 - 1) // 2)
+        self.spatial_7 = nn.Conv2d(2, 1, kernel_size=7, stride=1, padding=(7 - 1) // 2)#定义三个卷积核空间
+        self.sa = nn.Conv2d(3, 1, 1)#使用 1x1 卷积层将多尺度特征融合为单通道的空间注意力图
 
-        self.aspp_se = ASPP_SE(dim, dim)  # 这里dim为输入输出通道数，可根据实际调整
         self.norm2 = norm_layer(dim) if use_attn and mlp_norm else nn.Identity()
         self.mlp = Mlp(network_depth, dim, hidden_features=int(dim * mlp_ratio))
 
     def forward(self, x):
         identity = x
-        id = self.aspp_se(identity)
-        # scale = self.compress(identity)
-        # spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)#提取多尺度空间特征
-        # id = identity * F.sigmoid(self.sa(spatial_attention))#加权的输入特征
+        scale = self.compress(identity)
+        spatial_attention = torch.cat([self.spatial_3(scale), self.spatial_5(scale), self.spatial_7(scale)], dim=1)#提取多尺度空间特征
+        id = identity * F.sigmoid(self.sa(spatial_attention))#加权的输入特征
 
         if self.use_attn: x, rescale, rebias = self.norm1(x)
         x = self.attn(x)
@@ -642,7 +640,7 @@ class cloud_opt_sar(nn.Module):
         self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
         
         #融合模块
-        self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
+        #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
         self.mdafconcat = MDAF(dim=embed_dims[2], num_heads=8, LayerNorm_type='BiasFree')
         
     def update_epoch(self, epoch):
@@ -704,7 +702,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,
@@ -717,75 +715,3 @@ def hpn_cr():
         attn_ratio=[1/4, 1/2, 3/4, 0, 0],
         conv_type=['DWConv', 'DWConv', 'DWConv', 'DWConv', 'DWConv'])
 
-
-###########ASPP############
-class SEBlock(nn.Module):
-    def __init__(self, channel, reduction=16):
-        super(SEBlock, self).__init__()
-        self.avg_pool = nn.AdaptiveAvgPool2d(1)
-        self.fc = nn.Sequential(
-            nn.Linear(channel, channel // reduction, bias=False),
-            nn.ReLU(inplace=True),
-            nn.Linear(channel // reduction, channel, bias=False),
-            nn.Sigmoid()
-        )
-
-    def forward(self, x):
-        b, c, _, _ = x.size()
-        y = self.avg_pool(x).view(b, c)
-        y = self.fc(y).view(b, c, 1, 1)
-        return x * y.expand_as(x)
-
-class ASPP_SE(nn.Module):
-    def __init__(self, dim_in, dim_out, rate=1, bn_mom=0.1, se_reduction=16):
-        super(ASPP_SE, self).__init__()
-        self.branch1 = nn.Sequential(
-            nn.Conv2d(dim_in, dim_out, 1, 1, padding=0, dilation=rate, bias=True),
-            nn.BatchNorm2d(dim_out, momentum=bn_mom),
-            nn.ReLU(inplace=True),
-        )
-        self.branch2 = nn.Sequential(
-            nn.Conv2d(dim_in, dim_out, 3, 1, padding=6 * rate, dilation=6 * rate, bias=True),
-            nn.BatchNorm2d(dim_out, momentum=bn_mom),
-            nn.ReLU(inplace=True),
-        )
-        self.branch3 = nn.Sequential(
-            nn.Conv2d(dim_in, dim_out, 3, 1, padding=12 * rate, dilation=12 * rate, bias=True),
-            nn.BatchNorm2d(dim_out, momentum=bn_mom),
-            nn.ReLU(inplace=True),
-        )
-        self.branch4 = nn.Sequential(
-            nn.Conv2d(dim_in, dim_out, 3, 1, padding=18 * rate, dilation=18 * rate, bias=True),
-            nn.BatchNorm2d(dim_out, momentum=bn_mom),
-            nn.ReLU(inplace=True),
-        )
-        self.branch5_conv = nn.Conv2d(dim_in, dim_out, 1, 1, 0, bias=True)
-        self.branch5_bn = nn.BatchNorm2d(dim_out, momentum=bn_mom)
-        self.branch5_relu = nn.ReLU(inplace=True)
-
-        self.conv_cat = nn.Sequential(
-            nn.Conv2d(dim_out * 5, dim_out, 1, 1, padding=0, bias=True),
-            nn.BatchNorm2d(dim_out, momentum=bn_mom),
-            nn.ReLU(inplace=True),
-        )
-
-        self.se = SEBlock(dim_out, reduction=se_reduction)
-
-    def forward(self, x):
-        [b, c, row, col] = x.size()
-        conv1x1 = self.branch1(x)
-        conv3x3_1 = self.branch2(x)
-        conv3x3_2 = self.branch3(x)
-        conv3x3_3 = self.branch4(x)
-
-        global_feature = torch.mean(x, 2, True)
-        global_feature = torch.mean(global_feature, 3, True)
-        global_feature = self.branch5_conv(global_feature)
-        global_feature = self.branch5_bn(global_feature)
-        global_feature = self.branch5_relu(global_feature)
-        global_feature = F.interpolate(global_feature, (row, col), None, 'bilinear', True)
-
-        feature_cat = torch.cat([conv1x1, conv3x3_1, conv3x3_2, conv3x3_3, global_feature], dim=1)
-        result = self.conv_cat(feature_cat)
-        result = self.se(result)  # 加入 SE 注意力
-        return result

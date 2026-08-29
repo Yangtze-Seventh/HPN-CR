@@ -98,4 +98,4 @@ def create_smile_csv_files(data_folder):
     return train_csv_path, val_csv_path, test_csv_path
 
 if __name__ == '__main__':
-    create_smile_csv_files('/remote-home/shr/HPN-CR-main/SMILE-CR')
+    create_smile_csv_files('./SMILE-CR')

@@ -9,8 +9,9 @@ from timm.models.layers import trunc_normal_
 import matplotlib.pyplot as plt
 import numpy as np
 from utils.get_featuremaps import save_feature_to_img
-from .ReARConv import ARConv
+from .ARConv import ARConv
 from model.transMamba_arch import TransformerBlock as SDTB
+from .MDAF import MDAF
 
 class ChannelPool(nn.Module):
     def forward(self, x):
@@ -641,7 +642,8 @@ class cloud_opt_sar(nn.Module):
         self.freq_sdtb3 = SDTB(dim=embed_dims[2], num_heads=num_heads[2], ffn_expansion_factor=mlp_ratios[2], bias=True, LayerNorm_type='WithBias')
         
         #融合模块
-        #self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
+        self.align = FeatureAlignment(2*embed_dims[2], 4*embed_dims[2])#频域空域注意力残差融合 2C卷积成4C
+        self.mdafconcat = MDAF(dim=embed_dims[2], num_heads=8, LayerNorm_type='BiasFree')
         
     def update_epoch(self, epoch):
         """更新当前epoch"""
@@ -672,8 +674,9 @@ class cloud_opt_sar(nn.Module):
         x = self.layer3(x)
         y = self.arconv3(y, self.current_epoch, [3,7])
         #y = self.residual3(y)
-        x = torch.cat([x, x_freq], dim=1)#直接融合concat
+        #x = torch.cat([x, x_freq], dim=1)直接融合concat
         #x = self.align(x, x_freq)#频域空域注意力残差融合
+        x = self.mdafconcat(x, x_freq)#频域空域注意力残差融合
         
         x = torch.cat([x, y], dim=1)###
         x = self.SELayer1(x)#不改变HW，原论文中HFFB
@@ -701,7 +704,7 @@ class cloud_opt_sar(nn.Module):
 
         return xout
 
-def hpn_cr():
+def osfnet():
     return cloud_opt_sar(
         in_chans=13,
         out_chans=13,

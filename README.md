@@ -1,127 +1,114 @@
 <div align="center">
-<h1>HPN-CR: Heterogeneous Parallel Network for SAR-Optical Data Fusion Cloud Removal</h1>
+  <h1>OSFNet</h1>
+  <p><strong>Optical Cloud Removal with Microwave Image Structural Information Fusion and Spatial-Frequency Alignment</strong></p>
 </div>
 
-This repository contains the codes for the paper "HPN-CR: Heterogeneous Parallel Network for SAR-Optical Data Fusion Cloud Removal".
+This repository provides the official PyTorch implementation of **OSFNet**, the method proposed in our paper *融合微波图像结构信息的空频对齐光学去云方法*.
 
-## Paper Reference
-If you use the codes for your research, please cite us accordingly:
+## Highlights
 
-```
-@ARTICLE{10906642,
-  author={Gu, Panzhe and Liu, Wenchao and Feng, Shuyi and Wei, Tianyu and Wang, Jue and Chen, He},
-  journal={IEEE Transactions on Geoscience and Remote Sensing}, 
-  title={HPN-CR: Heterogeneous Parallel Network for SAR-Optical Data Fusion Cloud Removal}, 
-  year={2025},
-  volume={},
-  number={},
-  pages={1-1},
-  keywords={Clouds;Transformers;Optical imaging;Feature extraction;Optical sensors;Land surface;Optical filters;Image color analysis;Image restoration;Radar polarimetry;Cloud removal;optical imagery;SAR-optical;data fusion;CNN;Transformer},
-  doi={10.1109/TGRS.2025.3546489}}
-```
-## 1. INTRODUCTION
+- **Structure-aware SAR guidance.** A dedicated SAR branch based on ReAFConv extracts cloud-independent geometric and texture cues while reducing modality interference.
+- **Decoupled spatial-frequency modeling.** SSAB and FSAB model optical spatial context and frequency degradation separately, avoiding premature feature mixing.
+- **Adaptive spatial-frequency alignment.** SF-AlignNet performs correlation matching and adaptive fusion to recover reliable structures under stripe clouds, fragmented clouds, and high cloud coverage.
 
-This is the source code of [***HPN-CR: Heterogeneous Parallel Network for SAR-Optical Data Fusion Cloud Removal***]. In this work, a heterogeneous parallel network for cloud removal (HPN-CR) is proposed to achieve effective cloud removal in high cloud coverage scenarios.
+## Quantitative Results
 
-🔥🔥**Based on this code, the third prize in Track 1: Optical-SAR Fusion Cloud Removal was secured at the 2024 "DONGFANGHANGTIANGANG· STAR.VISION" [Remote Sensing Image Intelligent Processing Algorithm Competition](http://rsipac.whu.edu.cn/index).** 🔥🔥
+| Dataset | PSNR (dB) | SSIM | SAM | MAE | ColorLoss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SMILE-CR | 30.8528 | 0.8451 | - | - | - |
+| SEN12MS-CR | 29.0844 | 0.8940 | 7.6636 | 0.02725 | 0.1508 |
 
-The architecture of *HPN* is shown as follows.
+## Datasets
 
-<div align="center"><img src="./hpn_cr.png" style="width: 100%; height: auto;"></div>
+The datasets are not redistributed in this repository. Download them from their official pages:
 
+- [SEN12MS-CR dataset](https://mediatum.ub.tum.de/1554803)
+- [SEN12MS-CR-TS official split](https://github.com/PatrickTUM/SEN12MS-CR-TS)
+- [SMILE-CR dataset](https://www.kaggle.com/datasets/yuxiawhu/smile-cr)
 
-## 2. DATASET
+Organize **SEN12MS-CR** as follows:
 
-We ues the public large-scale dataset named SEN12MS-CR, which contains triplets of cloudy Sentinel-2 optical images, cloud-free Sentinel-2 optical images and Sentinel-1 SAR images.
-
-You can get more details about this dataset at [here](https://mediatum.ub.tum.de/1554803) and directly download the source SEN12MSCR dataset at [download](https://mediatum.ub.tum.de/1554803). 
-
-All ROIs were divided into training, validation, and test datasets as well as [PatrickTUM](https://github.com/PatrickTUM/SEN12MS-CR-TS). You can also directly refer to `SEN12MS-CR/split.txt`.
-
-You need to place the files from the source SEN12MSCR dataset into the corresponding source_folder under train, test, and val based on the above division, and then run :
-```
-python SEN12MS-CR/get_images.py
-```
-
-Finally, batch rename all the images to remove the "s1", "s2", and "s2_cloudy" markers from their names. 
-
-🚀 **The processed test portion can be downloaded directly from [here](https://aistudio.baidu.com/datasetdetail/316553).**
-
-The constructed file structure in your computer should be shown as follows: 
-```
-./
-+-- SEN12MS-CR
-    +--	train
-        +-- s1
-        |   +-- ROIs1158_spring_1_p30.tif
-        |   +-- ...
-        +-- s2_cloudfree
-        |   +-- ROIs1158_spring_1_p30.tif
-        |   +-- ...
-        +-- s2_cloudy
-        |   +-- ROIs1158_spring_1_p30.tif
-        |   +-- ...
-        +-- data.csv
-        +-- source_folder
-            +-- s1
-            +-- s2
-            +-- s2_cloudy
-     +-- val
-        +-- s1
-        |   +-- ROIs2017_winter_22_p30.tif
-        |   +-- ...
-        +-- s2_cloudfree
-        |   +-- ROIs2017_winter_22_p30.tif
-        |   +-- ...
-        +-- s2_cloudy
-        |   +-- ROIs2017_winter_22_p30.tif
-        |   +-- ...
-        +-- data.csv
-        +-- source_folder
-            +-- s1
-            +-- s2
-            +-- s2_cloudy
-     +-- test
-        +-- s1
-        |   +-- ROIs1158_spring_31_p30.tif
-        |   +-- ...
-        +-- s2_cloudfree
-        |   +-- ROIs1158_spring_31_p30.tif
-        |   +-- ...
-        +-- s2_cloudy
-        |   +-- ROIs1158_spring_31_p30.tif
-        |   +-- ...
-        +-- data.csv
-        +-- source_folder
-            +-- s1
-            +-- s2
-            +-- s2_cloudy
+```text
+SEN12MS-CR/
+├── train/
+│   ├── s1/
+│   ├── s2_cloudfree/
+│   ├── s2_cloudy/
+│   └── data.csv
+├── val/
+│   ├── s1/
+│   ├── s2_cloudfree/
+│   ├── s2_cloudy/
+│   └── data.csv
+└── test/
+    ├── s1/
+    ├── s2_cloudfree/
+    ├── s2_cloudy/
+    └── data.csv
 ```
 
+Organize **SMILE-CR** as follows:
 
-## 3. Installation
+```text
+SMILE-CR/
+├── train/
+│   ├── s1/
+│   ├── L8_cloudfree/
+│   ├── L8_cloudy/
+│   └── train_data.csv
+├── val/
+│   ├── s1/
+│   ├── L8_cloudfree/
+│   ├── L8_cloudy/
+│   └── val_data.csv
+└── test/
+    ├── s1/
+    ├── L8_cloudfree/
+    ├── L8_cloudy/
+    └── test_data.csv
 ```
-conda create -n hpn-cr python==3.8
-conda activate hpn-cr
+
+If the SMILE-CR CSV files are unavailable, generate them with:
+
+```bash
+python create_smile_csv.py
+```
+
+## Installation
+
+```bash
+conda create -n osfnet python=3.8
+conda activate osfnet
 pip install torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
-pip install -r requirments.txt
+pip install -r requirements.txt
 ```
 
-## 4. Get Started
-You can download our trained model from [here](https://drive.google.com/file/d/1JV_amiRn6QPb64O4fnNreSynQX1V_cqo/view?usp=drive_link) and put it in './backup'.
+## Training and Evaluation
 
-Use the following command to test the neural network:
-```
-python test.py --weight_path ./backup/weight.pth
-```
+Train and evaluate on SEN12MS-CR:
 
-To train a model:
-```
-python train.py
+```bash
+python train_test.py
 ```
 
-## 5. CONTACT
+Train and evaluate on SMILE-CR:
 
-We are glad to hear if you have any suggestions and questions.
+```bash
+python train_test_smile.py
+```
 
-E-mail: gpz@bit.edu.cn
+Evaluate a trained SMILE-CR model:
+
+```bash
+python test.py --weight_path /path/to/weight.pth
+```
+
+Dataset locations, CSV paths, checkpoint directories, and training parameters can be changed through the command-line arguments defined in each script.
+
+## Citation
+
+The manuscript is currently under review. Citation information will be updated after publication.
+
+## Contact
+
+For questions or suggestions, please open a GitHub issue.
